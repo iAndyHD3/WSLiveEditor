@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if ("${CMAKE_SYSTEM_NAME}" STREQUAL "iOS" OR IOS)
     set(CMAKE_OSX_ARCHITECTURES "arm64")
@@ -37,12 +37,18 @@ add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 setup_geode_mod(${PROJECT_NAME})
 
+# Fetch woid (header-only type erasure library, replacement for microsoft/proxy)
 CPMAddPackage(
-  NAME msft_proxy4
-  GIT_TAG 4.0.0 # or above
-  GIT_REPOSITORY https://github.com/microsoft/proxy.git
-  OPTIONS "BUILD_TESTING OFF; PROJECT_IS_TOP_LEVEL OFF"
+  NAME woid
+  GITHUB_REPOSITORY akopich/woid
+  GIT_TAG bd9ddc061f65ff3b1c914d45e421084372b346a3
+  DOWNLOAD_ONLY YES
 )
+
+if(woid_ADDED)
+    add_library(woid INTERFACE)
+    target_include_directories(woid INTERFACE ${woid_SOURCE_DIR}/include)
+endif()
 
 CPMAddPackage("gh:stephenberry/glaze@6.0.3")
 
@@ -61,7 +67,7 @@ CPMAddPackage(NAME asio GITHUB_REPOSITORY chriskohlhoff/asio GIT_TAG asio-1-24-0
 # Create interface library for websocketpp
 if(websocketpp_ADDED)
     add_library(websocketpp INTERFACE)
-    target_include_directories(websocketpp INTERFACE 
+    target_include_directories(websocketpp INTERFACE
         ${websocketpp_SOURCE_DIR}
         ${asio_SOURCE_DIR}/asio/include
     )
@@ -75,4 +81,4 @@ if(websocketpp_ADDED)
 endif()
 
 
-target_link_libraries(${PROJECT_NAME} websocketpp glaze::glaze msft_proxy4::proxy)
+target_link_libraries(${PROJECT_NAME} websocketpp glaze::glaze woid)

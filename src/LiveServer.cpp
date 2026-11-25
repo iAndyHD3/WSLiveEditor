@@ -17,8 +17,10 @@
 #include <Geode/modify/LevelEditorLayer.hpp>
 
 #include <fmt/format.h>
-#include <proxy/proxy.h>
+#include <woid.hpp>
 #include "ActionUtils.hpp"
+#include "Geode/ui/Notification.hpp"
+#include "Geode/utils/ZStringView.hpp"
 
 #include <glaze/glaze.hpp>
 #include <glaze/thread/shared_async_vector.hpp>
@@ -37,7 +39,6 @@ using websocketpp::lib::placeholders::_2;
 using WSServer = websocketpp::server<websocketpp::config::asio>;
 
 WSServer* g_wsServer = nullptr;
-std::thread g_wsThread;
 
 
 using namespace geode::prelude;
@@ -59,14 +60,17 @@ struct Response {
     static Response make_error(std::string&& error_msg) { return {.status = "error", .error = std::move(error_msg)}; }
 };
 
-PRO_DEF_MEM_DISPATCH(MemRun, run);
-
-struct Runnable : pro::facade_builder ::add_convention<MemRun, Response(LevelEditorLayer*)>::build {};
+struct Runnable : woid::InterfaceBuilder
+    ::Fun<"run", [](auto& obj, LevelEditorLayer* editor) -> Response { return obj.run(editor); }>
+    ::Build {
+    using Self::Self;
+    Response run(LevelEditorLayer* editor) { return call<"run">(editor); }
+};
 
 
 struct Action {
     connection_hdl hdl;
-    pro::proxy<Runnable> runner;
+    Runnable runner;
     bool shouldClose = false;
 };
 
@@ -86,8 +90,8 @@ struct Add {
 
 GLZ_ACTION_META(Add)
 
-static gd::vector<short> getGroupIDs(GameObject* obj) {
-    gd::vector<short> res;
+static std::vector<short> getGroupIDs(GameObject* obj) {
+    std::vector<short> res;
 
     if (obj->m_groups && obj->m_groups->at(0))
         for (auto i = 0; i < obj->m_groupCount; i++)
@@ -235,11 +239,17 @@ $on_mod(Loaded) {
     g_wsServer->set_listen_backlog(1024);
 
     int port = geode::Mod::get()->getSettingValue<int>("ws-port");
-    g_wsServer->listen(port);
+    websocketpp::lib::error_code ec;
+    g_wsServer->listen(port, ec);
+    if(ec) {
+        geode::log::error("Could not start WSLiveEditor server: {}", ec.message());
+        geode::Notification::create(fmt::format("{}", ec.message()), NotificationIcon::Error)->show();
+        return;
+    }
 
     g_wsServer->start_accept();
 
-    g_wsThread = std::thread([&]() { g_wsServer->run(); });
+    std::thread([&]() { g_wsServer->run(); }).detach();
 }
 
 struct LSHooks : geode::Modify<LSHooks, LevelEditorLayer> {
@@ -254,7 +264,7 @@ struct LSHooks : geode::Modify<LSHooks, LevelEditorLayer> {
 
         log::info("entering loop!");
         for (auto& [hdl, runner, shouldClose] : g_actions) {
-            if (auto resp = glz::write_json(runner->run(this))) {
+            if (auto resp = glz::write_json(runner.run(this))) {
                 log::info("Sending Response to client");
                 if (hdl.expired()) {
                     log::error("EXPIRED!");

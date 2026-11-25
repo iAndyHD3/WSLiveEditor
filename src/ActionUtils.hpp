@@ -25,5 +25,5 @@
             return;                                                                                                    \
         }                                                                                                              \
         std::lock_guard lock(g_actionsMutex);                                                                          \
-        g_actions.emplace_back(hdl, pro::make_proxy<Runnable>(*runner), runner->close);                                \
+        g_actions.emplace_back(hdl, Runnable{*runner}, runner->close);                                                 \
     }
